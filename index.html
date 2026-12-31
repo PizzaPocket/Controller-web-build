@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project Controller</title>
+<meta name="claude:search" content="A playable arcade platform fighter for one to six, with a campaign and a versus mode, in neon arenas in space. On a touch screen it has an on-screen stick and buttons. It also takes a keyboard or a controller.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<style>
+/* Match the in-game UI colors in ui/style.gd. */
+:root { --night: #070a1c; --ink: #0a0d18; --slab: #18204a; --edge: #4c5fa6; --mint: #8affb4; --pale: #eef6ff; --dim: #a9b8dc; --violet: #dc86ff; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--pale); touch-action: none; overscroll-behavior: none;
+	font: 600 16px/1.3 Inter, -apple-system, system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+canvas { display: block; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 22px; padding: 24px; text-align: center;
+	background: radial-gradient(90% 70% at 72% 24%, #2b1c52 0, transparent 70%), var(--night); }
+#cover h1 { margin: 0; font-size: clamp(34px, 8vmin, 72px); line-height: 1; font-style: italic; font-weight: 900; }
+#cover p { margin: 0; color: var(--dim); max-width: 34em; }
+#cover button { font: inherit; font-size: 20px; padding: 16px 44px; min-height: 56px; border: 3px solid var(--mint); background: #12402a; color: var(--pale); transform: skewX(-8deg); }
+#bar { width: min(420px, 70vw); height: 10px; border: 2px solid var(--edge); transform: skewX(-20deg); }
+#bar i { display: block; height: 100%; width: 0; background: var(--mint); }
+#pad { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .15s;
+	--u: clamp(48px, 12vmin, 78px); --gap: clamp(4px, 1.2vmin, 10px);
+	--top: calc(env(safe-area-inset-top) + 6px); --left: calc(env(safe-area-inset-left) + 12px);
+	--right: calc(env(safe-area-inset-right) + 12px); --bottom: calc(env(safe-area-inset-bottom) + 10px); }
+#pad.on { opacity: 1; }
+#pad.on #zone, #pad.on button { pointer-events: auto; }
+#zone { position: absolute; left: 0; bottom: 0; width: 42%; height: 58%; touch-action: none; }
+#ring, #knob { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); }
+#ring { width: calc(var(--u) * 1.9); height: calc(var(--u) * 1.9); left: calc(var(--left) + var(--u) * 1.08);
+	top: calc(100% - var(--bottom) - var(--u) * 1.08); border: 2px solid var(--dim); background: color-mix(in srgb, var(--ink) 70%, transparent); }
+#knob { width: calc(var(--u) * .82); height: calc(var(--u) * .82); left: 50%; top: 50%; background: var(--slab); border: 2px solid var(--pale); }
+#actions { position: absolute; right: var(--right); bottom: var(--bottom); display: grid;
+	grid-template: repeat(2, var(--u)) / repeat(3, var(--u)); gap: var(--gap);
+	--rise: clamp(3px, .9vmin, 7px); padding-bottom: calc(2 * var(--rise)); }
+#actions button:nth-child(-n + 3) { left: calc(-.25 * var(--u)); }
+#actions button:nth-child(3n + 1) { top: calc(2 * var(--rise)); }
+#actions button:nth-child(3n + 2) { top: var(--rise); }
+#pad button { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center;
+	width: var(--u); height: var(--u); margin: 0; padding: 0; border: 0; background: transparent; touch-action: none; color: var(--pale);
+	font: 750 clamp(11px, 2.7vmin, 15px)/1.1 system-ui, sans-serif; }
+#pad button::before { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+	border-radius: 50%; border: 2px solid var(--dim); background: var(--cap, var(--slab)); box-shadow: 0 2px 0 var(--ink); }
+#actions [data-button="2"] { --cap: color-mix(in srgb, var(--slab) 68%, var(--edge)); }
+#actions [data-button="3"] { --cap: color-mix(in srgb, var(--slab) 78%, var(--violet)); }
+#actions [data-button="0"] { --cap: color-mix(in srgb, var(--slab) 72%, var(--dim)); }
+#actions [data-button="1"] { --cap: color-mix(in srgb, var(--slab) 64%, var(--violet)); }
+#pad button.down { color: var(--night); }
+#pad button.down::before { background: var(--mint); border-color: var(--pale); transform: scale(.94); }
+#pad button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+#pad #pause { position: absolute; top: var(--top); right: var(--right); width: 48px; height: 48px;
+	align-items: flex-end; justify-content: flex-start; }
+#pad #pause::before { inset: 0 0 auto auto; width: 30px; height: 30px; box-sizing: border-box; border-width: 1px; border-radius: 8px; }
+#pause span { position: absolute; top: 9px; right: 17px; width: 2px; height: 12px; background: currentColor;
+	box-shadow: 6px 0 currentColor; }
+#turn { position: fixed; inset: 0; z-index: 4; display: none; place-content: center; text-align: center; background: var(--night); padding: 24px; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: grid; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0">This browser cannot show the game.</canvas>
+<div id="pad" inert>
+	<div id="zone"><div id="ring"><div id="knob"></div></div></div>
+	<div id="actions" role="group" aria-label="Fight controls">
+		<button type="button" tabindex="-1" data-button="2">Attack</button>
+		<button type="button" tabindex="-1" data-button="3">Kick</button>
+		<button type="button" tabindex="-1" data-button="4">Guard</button>
+		<button type="button" tabindex="-1" data-button="0">Jump</button>
+		<button type="button" tabindex="-1" data-button="1">Special</button>
+		<button type="button" tabindex="-1" data-button="5">Grab</button>
+	</div>
+	<button id="pause" type="button" tabindex="-1" data-button="9" aria-label="Pause"><span aria-hidden="true"></span></button>
+</div>
+<div id="cover">
+	<h1>Project Controller</h1>
+	<div id="bar"><i></i></div>
+	<p id="note" role="status">Loading…</p>
+	<button id="play" hidden>Play</button>
+</div>
+<div id="turn"><p>Turn your screen sideways to play.</p></div>
+<script>
+// --- Touch controls ---
+// They reach the game as a controller called "Touch", through the same browser call
+// that real ones come from, so nothing in the game has to treat them differently.
+const touch = (() => {
+	const pad = document.getElementById("pad"), zone = document.getElementById("zone"), ring = document.getElementById("ring"), knob = document.getElementById("knob");
+	// Switch face buttons pair by column. The numbers are standard Web Gamepad indices.
+	const keys = [...pad.querySelectorAll("#actions button")];
+	const pause = document.getElementById("pause");
+	const portrait = matchMedia("(orientation: portrait) and (pointer: coarse)");
+	const SLOT = 3;
+	const state = { id: "Touch", index: SLOT, connected: true, mapping: "standard", timestamp: 0, axes: [0, 0, 0, 0],
+		buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+	let plugged = false, fighting = false;
+	const real = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : () => [];
+	const others = () => { try { return Array.from(real()); } catch { return []; } };
+	navigator.getGamepads = () => {
+		const all = others();
+		if (plugged && !all[SLOT]?.connected) { while (all.length <= SLOT) all.push(null); all[SLOT] = state; }
+		return all;
+	};
+	// Only for a finger, and only if no real controller has come first.
+	function plug() {
+		if (plugged || others().some(one => one && one.connected)) return;
+		plugged = window.smoosh.touching = true;
+		const event = new Event("gamepadconnected");
+		event.gamepad = state;
+		window.dispatchEvent(event);
+		show();
+	}
+	const show = () => {
+		const visible = plugged && fighting && !portrait.matches;
+		pad.inert = !visible;
+		pad.classList.toggle("on", visible);
+	};
+	const press = (button, down) => {
+		state.buttons[button] = { pressed: down, touched: down, value: down ? 1 : 0 };
+		state.timestamp = performance.now();
+	};
+	// A button stays down for as long as any finger is on it, and at least long enough
+	// for the game to see a very quick tap.
+	const held = new Map(), captured = new Set(), since = new Map(), releases = new Map();
+	function hold(id, key, immediate = false) {
+		const old = held.get(id);
+		if (old === key) return;
+		key ? held.set(id, key) : held.delete(id);
+		for (const one of [old, key]) {
+			if (!one) continue;
+			const down = [...held.values()].includes(one), button = +one.dataset.button;
+			one.classList.toggle("down", down);
+			clearTimeout(releases.get(button));
+			releases.delete(button);
+			if (down) {
+				if (!state.buttons[button].pressed) since.set(button, performance.now());
+				press(button, true);
+			} else {
+				const delay = 50 - (performance.now() - since.get(button));
+				if (immediate || delay <= 0) press(button, false);
+				else releases.set(button, setTimeout(() => {
+					releases.delete(button);
+					press(button, false);
+				}, delay));
+			}
+		}
+	}
+	// Use each button's unscaled hit box during a roll, including when leaving the cluster.
+	const under = event => keys.find(key => {
+		const {left, right, top, bottom} = key.getBoundingClientRect();
+		return event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+	});
+	for (const key of [...keys, pause]) {
+		key.addEventListener("pointerdown", event => {
+			if (event.button !== 0) return;
+			event.preventDefault();
+			key.setPointerCapture(event.pointerId);
+			captured.add(event.pointerId);
+			hold(event.pointerId, key);
+		});
+		key.addEventListener("pointermove", event => {
+			if (captured.has(event.pointerId) && key !== pause) hold(event.pointerId, under(event));
+		});
+		for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) key.addEventListener(end, event => {
+			if (captured.delete(event.pointerId)) hold(event.pointerId, undefined, end !== "pointerup");
+		});
+	}
+	// The stick starts wherever the thumb lands. A short push treads and a full one runs.
+	let thumb = null, home = null;
+	const steer = event => {
+		const reach = ring.offsetWidth * 0.42;
+		let x = event.clientX - home.x, y = event.clientY - home.y;
+		const far = Math.hypot(x, y);
+		if (far > reach) {
+			// It follows a thumb that wanders off, so that turning round is always quick.
+			const over = Math.min(far - reach, far) / far;
+			if (far > reach * 1.35) { const drag = (far - reach * 1.35) / far; home.x += x * drag; home.y += y * drag; place(home.x, home.y); }
+			x -= x * over; y -= y * over;
+		}
+		state.axes[0] = x / reach; state.axes[1] = y / reach;
+		state.timestamp = performance.now();
+		knob.style.left = `calc(50% + ${x}px)`; knob.style.top = `calc(50% + ${y}px)`;
+	};
+	const place = (x, y) => { const box = zone.getBoundingClientRect(); ring.style.left = `${x - box.x}px`; ring.style.top = `${y - box.y}px`; };
+	const rest = () => { thumb = null; state.axes[0] = state.axes[1] = 0; ring.style.left = ring.style.top = knob.style.left = knob.style.top = ""; };
+	zone.addEventListener("pointerdown", event => {
+		if (event.button !== 0 || thumb !== null) return;
+		event.preventDefault();
+		thumb = event.pointerId; zone.setPointerCapture(thumb);
+		home = { x: event.clientX, y: event.clientY }; place(home.x, home.y); steer(event);
+	});
+	zone.addEventListener("pointermove", event => { if (event.pointerId === thumb) steer(event); });
+	for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) zone.addEventListener(end, event => { if (event.pointerId === thumb) rest(); });
+	const drop = () => {
+		rest();
+		for (const timer of releases.values()) clearTimeout(timer);
+		releases.clear();
+		captured.clear();
+		for (const id of held.keys()) hold(id, undefined, true);
+		state.buttons.forEach((button, index) => { if (button.pressed) press(index, false); });
+	};
+	portrait.addEventListener("change", () => { drop(); show(); });
+	addEventListener("resize", drop);
+	addEventListener("gamepadconnected", event => {
+		if (!plugged || event.gamepad === state || event.gamepad.index !== SLOT) return;
+		drop();
+		plugged = window.smoosh.touching = false;
+		show();
+	}, true);
+	addEventListener("blur", drop);
+	document.addEventListener("visibilitychange", drop);
+	for (const event of ["gesturestart", "dblclick", "contextmenu"]) document.addEventListener(event, e => e.preventDefault());
+	addEventListener("pointerdown", event => event.pointerType === "touch" && plug(), true);
+	return { fighting(now) { fighting = now; if (!now) drop(); show(); } };
+})();
+// What the game talks to; see input/web_page.gd.
+window.smoosh = { touching: false, fighting: now => touch.fighting(now) };
+
+// --- Loading ---
+// The engine and the game come squeezed, in pieces; see tools/web/pack.py. The engine
+// asks for its two big files by name, and gets them put back together.
+const PIECES = {"index.wasm": {"size": 39514754, "files": [["index_wasm.831bf96e.0.bin", 10074695]]}, "index.pck": {"size": 179341468, "files": [["index_pck.33256360.0.bin", 20971520], ["index_pck.33256360.1.bin", 20971520], ["index_pck.33256360.2.bin", 20971520], ["index_pck.33256360.3.bin", 20971520], ["index_pck.33256360.4.bin", 20971520], ["index_pck.33256360.5.bin", 20971520], ["index_pck.33256360.6.bin", 20971520], ["index_pck.33256360.7.bin", 20971520], ["index_pck.33256360.8.bin", 669017]]}};
+const bar = document.querySelector("#bar i"), note = document.getElementById("note"), play = document.getElementById("play"), cover = document.getElementById("cover");
+const fetched = {}, plain = window.fetch.bind(window);
+let come = 0;
+const whole = PIECES ? Object.values(PIECES).flatMap(one => one.files).reduce((sum, file) => sum + file[1], 0) : 1;
+async function bring(name) {
+	const parts = await Promise.all(PIECES[name].files.map(async ([file]) => {
+		const answer = await plain(file);
+		if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
+		const reader = answer.body.getReader(), chunks = [];
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return new Blob(chunks);
+			chunks.push(value); come += value.length;
+			bar.style.width = `${Math.min(come / whole, 1) * 100}%`;
+			note.textContent = `Loading… ${Math.round(come / 1e6)} of ${Math.round(whole / 1e6)} MB`;
+		}
+	}));
+	return new Blob(parts);
+}
+window.fetch = async (what, options) => {
+	const name = String(what?.url ?? what).split("?")[0].split("/").pop();
+	if (!PIECES || !PIECES[name]) return plain(what, options);
+	const blob = await fetched[name];
+	delete fetched[name];
+	return new Response(blob.stream().pipeThrough(new DecompressionStream("gzip")),
+		{ headers: { "Content-Type": name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" } });
+};
+const fail = error => { console.error(error); play.hidden = true; cover.hidden = false; cover.style.display = ""; note.hidden = false; note.textContent = `It did not start: ${error?.message ?? error}`; };
+window.addEventListener("unhandledrejection", event => cover.isConnected && fail(event.reason));
+</script>
+<script src="index.js"></script>
+<script>
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":179341468,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+(async () => {
+	const missing = Engine.getMissingFeatures({ threads: false });
+	if (missing.length) throw new Error(`this browser is missing ${missing.join(", ")}`);
+	if (PIECES) {
+		for (const name in PIECES) fetched[name] = bring(name);
+		await Promise.all(Object.values(fetched));
+	}
+	bar.parentElement.hidden = true;
+	note.hidden = true;
+	play.hidden = false;
+	// Sound is only allowed to start from a tap.
+	play.addEventListener("click", async () => {
+		play.hidden = true;
+		note.hidden = false;
+		note.textContent = "Starting…";
+		await new Promise(done => setTimeout(done, 60));
+		try {
+			await new Engine(CONFIG).startGame();
+			cover.remove();
+			document.getElementById("canvas").focus();
+		} catch (error) { fail(error); }
+	});
+})().catch(fail);
+</script>
+</body>
+</html>
+
